@@ -15,6 +15,7 @@ add_library(OrbisRecompProvisioner STATIC
     src/archive_extract.cpp
     src/http_server.cpp
     src/cracktro_ui.cpp
+    src/pad_input.cpp
     src/tracker_audio.cpp
     src/fpkg_builder.cpp
     src/provisioner.cpp
@@ -33,7 +34,7 @@ if(ORBIS)
     # Match Gears of War 2 PS4 OpenOrbis system libraries
     target_link_libraries(OrbisRecompProvisioner PUBLIC
         -lc -lkernel -lc++ -lc++abi -lunwind -lm
-        -lSceVideoOut -lSceAudioOut -lSceNet -lSceNetCtl
+        -lSceVideoOut -lSceAudioOut -lScePad -lSceNet -lSceNetCtl
         -lSceSysmodule -lSceSystemService -lSceUserService
     )
 else()

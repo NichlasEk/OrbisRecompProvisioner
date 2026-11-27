@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace orbis_provisioner {
@@ -67,8 +68,9 @@ public:
     ~TrackerAudio();
 
     /// Start looping tracker playback on a dedicated thread.
-    /// If mod_data is nullptr, uses the built-in embedded cracktro .mod.
-    bool Start(const uint8_t* mod_data = nullptr, size_t mod_size = 0);
+    /// Priority: tracker_mod_path (if readable) -> mod_data -> built-in 4-pattern cracktro .mod.
+    bool Start(const uint8_t* mod_data = nullptr, size_t mod_size = 0,
+               const std::string& mod_path = {});
 
     /// Stop playback, drain audio port, and call sceAudioOutClose cleanly.
     void Stop();

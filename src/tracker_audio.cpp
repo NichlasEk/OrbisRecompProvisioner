@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #ifdef __ORBIS__
@@ -41,99 +42,122 @@ void WriteCell(uint8_t* pat, int row, int ch, uint8_t sample, uint16_t period, u
 } // namespace
 
 std::vector<uint8_t> BuildDefaultCracktroMod() {
-    // Valid 4-channel ProTracker "M.K." .mod with 4 synthesized chiptune instruments & 2 patterns.
-    constexpr size_t kNumPatterns = 2;
-    constexpr size_t kInstLen[4] = {64, 64, 64, 256}; // bytes (even, in 2-byte words)
-    const size_t total_samples_bytes = kInstLen[0] + kInstLen[1] + kInstLen[2] + kInstLen[3];
+    // Rich 4-pattern ProTracker "M.K." demoscene cracktro chiptune:
+    //   Inst 1: 25% pulse lead
+    //   Inst 2: saw/triangle bass
+    //   Inst 3: 50% square chord pad (with Amiga 0xy arpeggios)
+    //   Inst 4: crisp LFSR noise snare/hi-hat
+    //   Inst 5: punchy pitch-swept synth kick
+    constexpr size_t kNumPatterns = 4;
+    constexpr size_t kInstLen[5] = {64, 64, 64, 256, 384}; // even byte lengths
+    const size_t total_samples_bytes = kInstLen[0] + kInstLen[1] + kInstLen[2] + kInstLen[3] + kInstLen[4];
     const size_t total_size = 1084u + kNumPatterns * 1024u + total_samples_bytes;
 
     std::vector<uint8_t> mod(total_size, 0);
-    std::memcpy(mod.data(), "ORBIS CRACKTRO LOOP", 19);
+    std::memcpy(mod.data(), "ORBIS CRACKTRO V2", 17);
 
-    // Sample headers (offset 20, 30 bytes each)
-    const uint8_t vols[4] = {54, 48, 36, 42};
-    for (int i = 0; i < 4; ++i) {
+    const uint8_t vols[5] = {56, 52, 34, 42, 60};
+    for (int i = 0; i < 5; ++i) {
         uint8_t* sh = mod.data() + 20 + i * 30;
-        WriteU16BE(sh + 22, static_cast<uint16_t>(kInstLen[i] / 2)); // length in words
-        sh[24] = 0;       // finetune
-        sh[25] = vols[i]; // volume
+        WriteU16BE(sh + 22, static_cast<uint16_t>(kInstLen[i] / 2));
+        sh[24] = 0;
+        sh[25] = vols[i];
         if (i < 3) {
-            WriteU16BE(sh + 26, 0);                                     // loop start
-            WriteU16BE(sh + 28, static_cast<uint16_t>(kInstLen[i] / 2)); // loop len (continuous wave)
+            WriteU16BE(sh + 26, 0);
+            WriteU16BE(sh + 28, static_cast<uint16_t>(kInstLen[i] / 2));
         } else {
             WriteU16BE(sh + 26, 0);
-            WriteU16BE(sh + 28, 1); // percussion: one-shot
+            WriteU16BE(sh + 28, 1); // one-shot drums
         }
     }
 
-    mod[950] = 2;    // song length = 2 orders
-    mod[951] = 127;  // restart byte
-    mod[952] = 0;    // order 0 -> pattern 0
-    mod[953] = 1;    // order 1 -> pattern 1
+    mod[950] = 4;   // 4-pattern song order
+    mod[951] = 127;
+    mod[952] = 0;
+    mod[953] = 1;
+    mod[954] = 2;
+    mod[955] = 3;
     std::memcpy(mod.data() + 1080, "M.K.", 4);
 
-    // Amiga ProTracker periods for an energetic E-minor / C-major demoscene melody
-    static constexpr uint16_t kLead0[16] = {
-        320, 0, 254, 214, 190, 214, 254, 320,
-        360, 0, 320, 254, 240, 254, 320, 381
-    };
-    static constexpr uint16_t kLead1[16] = {
-        254, 214, 190, 160, 190, 214, 254, 285,
-        320, 285, 254, 214, 254, 320, 360, 320
+    // Energetic 4-part Amiga demoscene melody (E minor / G major / C major / D major)
+    static constexpr uint16_t kLeads[4][16] = {
+        // Pattern 0: Intro hook
+        {320, 0, 254, 214, 190, 214, 254, 320, 360, 0, 320, 254, 240, 254, 320, 381},
+        // Pattern 1: Main soaring theme
+        {254, 214, 190, 160, 190, 214, 254, 285, 320, 285, 254, 214, 254, 320, 360, 320},
+        // Pattern 2: High octave bridge
+        {160, 0, 190, 214, 254, 214, 190, 160, 143, 160, 190, 214, 240, 214, 190, 254},
+        // Pattern 3: Climax turnaround
+        {190, 160, 143, 127, 143, 160, 190, 214, 254, 214, 190, 254, 285, 320, 360, 320}
     };
     static constexpr uint16_t kBass[8] = {
         640, 640, 508, 508, 762, 762, 678, 678
     };
     static constexpr uint16_t kArp[4] = { 320, 254, 381, 360 };
+    static constexpr uint8_t  kArpParam[4] = { 0x37u, 0x47u, 0x47u, 0x47u };
 
     for (size_t p = 0; p < kNumPatterns; ++p) {
         uint8_t* pat = mod.data() + 1084u + p * 1024u;
+        // Set crisp 132 BPM on row 0 of pattern 0
+        if (p == 0) {
+            WriteCell(pat, 0, 0, 1, kLeads[0][0], 0xF, 132);
+        }
         for (int row = 0; row < 64; ++row) {
             // Channel 0: pulse lead
-            const uint16_t lp = (p == 0) ? kLead0[(row / 2) % 16] : kLead1[(row / 2) % 16];
-            if ((row % 2) == 0 && lp != 0) {
+            const uint16_t lp = kLeads[p][(row / 2) % 16];
+            if ((row % 2) == 0 && lp != 0 && !(p == 0 && row == 0)) {
                 WriteCell(pat, row, 0, 1, lp, 0x0, 0x00);
             }
-            // Channel 1: triangle/saw bass
-            if ((row % 4) == 0) {
-                WriteCell(pat, row, 1, 2, kBass[(row / 8) % 8], 0x0, 0x00);
+            // Channel 1: driving octave bass
+            if ((row % 2) == 0) {
+                const uint16_t base = kBass[(row / 8) % 8];
+                const uint16_t bnote = ((row % 4) == 2) ? static_cast<uint16_t>(base / 2) : base;
+                WriteCell(pat, row, 1, 2, bnote, 0x0, 0x00);
             }
-            // Channel 2: classic C64/Amiga 0xy chord arpeggio!
+            // Channel 2: classic C64/Amiga 0xy chord arpeggio
             if ((row % 8) == 0) {
-                const uint8_t arp_param = ((row / 16) % 2 == 0) ? 0x37u : 0x47u;
-                WriteCell(pat, row, 2, 3, kArp[(row / 16) % 4], 0x0, arp_param);
+                const int chord = (row / 16) % 4;
+                WriteCell(pat, row, 2, 3, kArp[chord], 0x0, kArpParam[chord]);
             }
-            // Channel 3: crisp noise percussion on beat
-            if ((row % 4) == 2) {
-                WriteCell(pat, row, 3, 4, 220, 0x0, 0x00);
+            // Channel 3: four-on-the-floor kick + snare/hat groove
+            if ((row % 4) == 0) {
+                WriteCell(pat, row, 3, 5, 320, 0x0, 0x00); // kick
+            } else if ((row % 4) == 2) {
+                WriteCell(pat, row, 3, 4, 200, 0x0, 0x00); // snare
+            } else if (p >= 1 && (row % 2) == 1) {
+                WriteCell(pat, row, 3, 4, 135, 0xC, 18);   // quiet hi-hat tick
             }
         }
     }
 
-    // Synthesize 8-bit signed PCM waveforms for the 4 instruments
     int8_t* pcm = reinterpret_cast<int8_t*>(mod.data() + 1084u + kNumPatterns * 1024u);
-    // Inst 1: 25% duty pulse wave (lead)
-    for (size_t i = 0; i < kInstLen[0]; ++i) {
-        pcm[i] = (i < kInstLen[0] / 4) ? 105 : -75;
-    }
+    // Inst 1: 25% duty pulse wave
+    for (size_t i = 0; i < kInstLen[0]; ++i) pcm[i] = (i < kInstLen[0] / 4) ? 105 : -75;
     pcm += kInstLen[0];
-    // Inst 2: triangle/saw bass
+    // Inst 2: saw bass
     for (size_t i = 0; i < kInstLen[1]; ++i) {
         const float ph = static_cast<float>(i) / static_cast<float>(kInstLen[1]);
-        pcm[i] = static_cast<int8_t>((ph * 2.0f - 1.0f) * 100.0f);
+        pcm[i] = static_cast<int8_t>((ph * 2.0f - 1.0f) * 102.0f);
     }
     pcm += kInstLen[1];
-    // Inst 3: 50% square chord pad
-    for (size_t i = 0; i < kInstLen[2]; ++i) {
-        pcm[i] = (i < kInstLen[2] / 2) ? 85 : -85;
-    }
+    // Inst 3: 50% square pad
+    for (size_t i = 0; i < kInstLen[2]; ++i) pcm[i] = (i < kInstLen[2] / 2) ? 85 : -85;
     pcm += kInstLen[2];
     // Inst 4: decaying LFSR noise snare/hat
     uint32_t lfsr = 0xACE1u;
     for (size_t i = 0; i < kInstLen[3]; ++i) {
         lfsr = (lfsr >> 1) ^ (-(lfsr & 1u) & 0xB400u);
         const float env = 1.0f - static_cast<float>(i) / static_cast<float>(kInstLen[3]);
-        pcm[i] = static_cast<int8_t>(((lfsr & 1u) ? 100.0f : -100.0f) * env);
+        pcm[i] = static_cast<int8_t>(((lfsr & 1u) ? 105.0f : -105.0f) * env * env);
+    }
+    pcm += kInstLen[3];
+    // Inst 5: punchy pitch-swept sine kick
+    double kphase = 0.0;
+    for (size_t i = 0; i < kInstLen[4]; ++i) {
+        const double frac = static_cast<double>(i) / static_cast<double>(kInstLen[4]);
+        const double env = std::pow(1.0 - frac, 1.6);
+        kphase += 0.38 * (1.0 - frac * 0.72);
+        pcm[i] = static_cast<int8_t>(std::sin(kphase) * 115.0 * env);
     }
 
     return mod;
@@ -319,15 +343,29 @@ void* TrackerAudio::ThreadEntry(void* arg) {
     return nullptr;
 }
 
-bool TrackerAudio::Start(const uint8_t* mod_data, size_t mod_size) {
+bool TrackerAudio::Start(const uint8_t* mod_data, size_t mod_size, const std::string& mod_path) {
     if (running_.load()) return true;
 
-    if (mod_data && mod_size >= 1084u) {
-        if (!player_.Load(mod_data, mod_size)) {
-            owned_mod_ = BuildDefaultCracktroMod();
-            player_.Load(owned_mod_.data(), owned_mod_.size());
+    bool loaded = false;
+    if (!mod_path.empty()) {
+        FILE* fp = std::fopen(mod_path.c_str(), "rb");
+        if (fp) {
+            if (fseeko(fp, 0, SEEK_END) == 0) {
+                const off_t sz = ftello(fp);
+                if (sz >= 1084 && sz <= 16 * 1024 * 1024 && fseeko(fp, 0, SEEK_SET) == 0) {
+                    owned_mod_.resize(static_cast<size_t>(sz));
+                    if (std::fread(owned_mod_.data(), 1, owned_mod_.size(), fp) == owned_mod_.size()) {
+                        loaded = player_.Load(owned_mod_.data(), owned_mod_.size());
+                    }
+                }
+            }
+            std::fclose(fp);
         }
-    } else {
+    }
+    if (!loaded && mod_data && mod_size >= 1084u) {
+        loaded = player_.Load(mod_data, mod_size);
+    }
+    if (!loaded) {
         owned_mod_ = BuildDefaultCracktroMod();
         player_.Load(owned_mod_.data(), owned_mod_.size());
     }

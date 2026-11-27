@@ -274,10 +274,13 @@ void CracktroUi::DrawFrameToBuffer(uint32_t* fb, const GameManifest& manifest, S
         verif = state.verification;
     }
 
-    // 4. Header Banner (Title + TitleID)
+    // 4. Header Banner (Title + TitleID + Audio Mute Indicator)
     BlendRect(fb, 0, 0, kWidth, 88, MakeBgra(8, 12, 24), 215);
     DrawText(fb, 36, 18, "ORBIS RECOMP PROVISIONER", 3, MakeBgra(0, 229, 255));
     DrawText(fb, 36, 52, manifest.title + "  [" + manifest.title_id + "]", 2, MakeBgra(240, 246, 255));
+    const bool muted = state.audio_muted.load();
+    DrawText(fb, 1020, 34, muted ? "[AUDIO: MUTED]" : "[AUDIO: ON]", 2,
+             muted ? MakeBgra(255, 196, 64) : MakeBgra(34, 229, 139));
 
     // 5. Left Card: URL + Scannable QR Code
     BlendRect(fb, 40, 118, 430, 506, MakeBgra(10, 16, 32), 220);
@@ -323,7 +326,7 @@ void CracktroUi::DrawFrameToBuffer(uint32_t* fb, const GameManifest& manifest, S
     // Required Files Checklist
     DrawText(fb, 526, 330, "REQUIRED GAME FILES:", 2, MakeBgra(0, 229, 255));
     int fy = 362;
-    const size_t max_rows = std::min<size_t>(verif.files.size(), 9u);
+    const size_t max_rows = std::min<size_t>(verif.files.size(), 8u);
     for (size_t i = 0; i < max_rows; ++i) {
         const auto& f = verif.files[i];
         const bool ok = f.present && f.size_ok && f.hash_ok;
@@ -333,6 +336,9 @@ void CracktroUi::DrawFrameToBuffer(uint32_t* fb, const GameManifest& manifest, S
         DrawText(fb, 526, fy, tag + f.relative_path.substr(0, 34), 2, col);
         fy += 26;
     }
+
+    // DS4 Controller Hints
+    DrawText(fb, 526, 590, "DS4: [TRIANGLE] MUTE AUDIO   [OPTIONS] RE-VERIFY", 2, MakeBgra(150, 180, 220));
 
     // 7. Bottom Demoscene Sine-Wave Scroller
     BlendRect(fb, 0, 662, kWidth, 58, MakeBgra(6, 10, 20), 230);

@@ -69,10 +69,11 @@ struct GameManifest {
 
     uint16_t http_port = 8080;    ///< LAN HTTP server port (default 8080, plain HTTP)
 
-    /// Optional custom ProTracker .mod binary for PS4 cracktro background music.
-    /// Leave null/0 to use the built-in embedded cracktro chiptune .mod.
+    /// Optional custom ProTracker .mod binary (in-memory) or file path (e.g. "/app0/assets/cracktro.mod")
+    /// for PS4 cracktro background music. Leave empty/null to use the built-in 4-pattern chiptune .mod.
     const uint8_t* tracker_mod_data = nullptr;
     size_t         tracker_mod_size = 0;
+    std::string    tracker_mod_path;
 
     /// Optional testing timeout in milliseconds (0 = run until provisioning succeeds).
     uint32_t timeout_ms = 0;

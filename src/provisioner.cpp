@@ -4,6 +4,7 @@
 #include "fpkg_builder.h"
 #include "fs_utils.h"
 #include "http_server.h"
+#include "pad_input.h"
 #include "provisioner_state.h"
 #include "sha256.h"
 #include "tracker_audio.h"
@@ -172,8 +173,11 @@ bool Provisioner_EnsureGameData(const GameManifest& manifest) {
     CracktroUi ui;
     ui.Init(state.url);
 
+    PadInput pad;
+    pad.Init();
+
     TrackerAudio audio;
-    audio.Start(manifest.tracker_mod_data, manifest.tracker_mod_size);
+    audio.Start(manifest.tracker_mod_data, manifest.tracker_mod_size, manifest.tracker_mod_path);
 
     std::printf("[OrbisRecompProvisioner] Active at %s (TitleID=%s, DataRoot=%s)\n",
                 state.url.c_str(), manifest.title_id.c_str(), data_root.c_str());
@@ -182,9 +186,20 @@ bool Provisioner_EnsureGameData(const GameManifest& manifest) {
     bool success = false;
 
     while (!state.stop_requested.load()) {
+        const PadActions actions = pad.Poll();
+        if (actions.toggle_mute) {
+            const bool next_muted = !state.audio_muted.load();
+            state.audio_muted.store(next_muted);
+            audio.SetMuted(next_muted);
+        }
+        if (actions.trigger_verify) {
+            on_data_updated();
+        }
+
         ui.RenderFrame(manifest, state);
 
         if (state.provisioning_done.load()) {
+            pad.SetLightBar(34, 229, 139); // Green on verified completion
             // Render a few completion frames so the user sees the 100% green status
             for (int f = 0; f < 15; ++f) {
                 ui.RenderFrame(manifest, state);
@@ -209,8 +224,9 @@ bool Provisioner_EnsureGameData(const GameManifest& manifest) {
 #endif
     }
 
-    // Clean teardown in reverse order so the game can take over audio, video, and network.
+    // Clean teardown in reverse order so the game can take over audio, pad, video, and network.
     audio.Stop();
+    pad.Shutdown();
     server.Stop();
     ui.Shutdown();
     return success;
