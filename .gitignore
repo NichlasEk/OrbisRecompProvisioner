@@ -1,0 +1,10 @@
+build-host/
+build-ps4/
+build/
+*.o
+*.obj
+*.elf
+*.oelf
+*.a
+*.pkg
+.DS_Store
