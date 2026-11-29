@@ -109,6 +109,14 @@ bool CracktroUi::Init(const std::string& url) {
 #endif
 }
 
+void CracktroUi::LoadArtwork(const std::string& path) {
+    FILE* f = fopen(path.c_str(),"rb");
+    if (!f) return;
+    artwork_.resize(192*192);
+    if (fread(artwork_.data(),sizeof(uint32_t),artwork_.size(),f) != artwork_.size()) artwork_.clear();
+    fclose(f);
+}
+
 void CracktroUi::Shutdown() {
 #ifdef __ORBIS__
     if (video_handle_ >= 0) {
@@ -276,23 +284,29 @@ void CracktroUi::DrawFrameToBuffer(uint32_t* fb, const GameManifest& manifest, S
 
     // 4. Header Banner (Title + TitleID + Audio Mute Indicator)
     BlendRect(fb, 0, 0, kWidth, 88, MakeBgra(8, 12, 24), 215);
-    DrawText(fb, 36, 18, "ORBIS RECOMP PROVISIONER", 3, MakeBgra(0, 229, 255));
+    DrawText(fb, 36, 18, manifest.presenter.empty() ? "ORBIS RECOMP PROVISIONER" : manifest.presenter, 3, MakeBgra(0, 229, 255));
     DrawText(fb, 36, 52, manifest.title + "  [" + manifest.title_id + "]", 2, MakeBgra(240, 246, 255));
     const bool muted = state.audio_muted.load();
     DrawText(fb, 1020, 34, muted ? "[AUDIO: MUTED]" : "[AUDIO: ON]", 2,
              muted ? MakeBgra(255, 196, 64) : MakeBgra(34, 229, 139));
 
+    if (phase == ProvisionerPhase::kComplete && manifest.single_file_upload) {
+        DrawText(fb, 96, 220, "Worms Armageddon is ready", 3, MakeBgra(255,230,100));
+        DrawText(fb, 96, 310, "Open Package Installer and select", 2, MakeBgra(255,255,255));
+        DrawText(fb, 96, 355, "EutherPort-Worms-SLES02332.pkg", 2, MakeBgra(255,255,255));
+        return;
+    }
     // 5. Left Card: URL + Scannable QR Code
     BlendRect(fb, 40, 118, 430, 506, MakeBgra(10, 16, 32), 220);
     DrawBorderRect(fb, 40, 118, 430, 506, 2, MakeBgra(0, 200, 255));
-    DrawText(fb, 64, 136, "SCAN QR OR OPEN URL:", 2, MakeBgra(0, 229, 255));
-    DrawText(fb, 64, 166, url, 2, MakeBgra(255, 230, 100));
+    DrawText(fb, 64, 136, manifest.presenter.empty() ? "SCAN QR OR OPEN URL:" : "Go to:", 2, MakeBgra(0, 229, 255));
+    DrawText(fb, 64, 166, url, url.size()>25 ? 1 : 2, MakeBgra(255, 230, 100));
 
     const int mod_px = (qr_.size > 0) ? std::max(4, std::min(10, 320 / (qr_.size + 4))) : 8;
     const int qr_px = (qr_.size + 4) * mod_px;
     const int qr_x = 40 + (430 - qr_px) / 2;
     DrawQrCode(fb, qr_x, 210, mod_px);
-    DrawText(fb, 64, 578, "PLAIN HTTP ON LOCAL LAN", 2, MakeBgra(150, 180, 220));
+    DrawText(fb, 64, 578, manifest.presenter.empty() ? "PLAIN HTTP ON LOCAL LAN" : "and follow instructions", 2, MakeBgra(150, 180, 220));
 
     // 6. Right Card: Live Transfer Progress, Speed & Manifest File Checklist
     BlendRect(fb, 500, 118, 740, 506, MakeBgra(10, 16, 32), 220);
@@ -337,12 +351,15 @@ void CracktroUi::DrawFrameToBuffer(uint32_t* fb, const GameManifest& manifest, S
         fy += 26;
     }
 
+    if (!artwork_.empty())
+        for (int row=0; row<192; ++row)
+            std::copy_n(artwork_.data()+192*row,192,fb+(340+row)*kWidth+1000);
     // DS4 Controller Hints
-    DrawText(fb, 526, 590, "DS4: [TRIANGLE] MUTE AUDIO   [OPTIONS] RE-VERIFY", 2, MakeBgra(150, 180, 220));
+    DrawText(fb, 526, 590, manifest.single_file_upload ? "TRIANGLE: MUTE MUSIC" : "DS4: [TRIANGLE] MUTE AUDIO   [OPTIONS] RE-VERIFY", 2, MakeBgra(150, 180, 220));
 
     // 7. Bottom Demoscene Sine-Wave Scroller
     BlendRect(fb, 0, 662, kWidth, 58, MakeBgra(6, 10, 20), 230);
-    const std::string marquee =
+    const std::string marquee = !manifest.display_hint.empty() ? manifest.display_hint :
         "*** ORBIS RECOMP PROVISIONER *** UPLOAD YOUR LEGAL BACKUP OVER LAN TO " + url +
         " *** ZERO COPYRIGHTED DATA IN PKG *** STREAMING 256KB CHUNKS DIRECT TO /DATA/RECOMP/" +
         manifest.title_id + " ***   ";

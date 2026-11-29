@@ -22,6 +22,7 @@ public:
     ~CracktroUi();
 
     bool Init(const std::string& url);
+    void LoadArtwork(const std::string& path);
     void Shutdown();
 
     /// Render one 60 FPS cracktro frame and present it to sceVideoOut (or host buffer).
@@ -42,6 +43,7 @@ private:
     void DrawText(uint32_t* fb, int x, int y, const std::string& utf8, int scale, uint32_t bgra);
     void DrawQrCode(uint32_t* fb, int x, int y, int module_px);
 
+    std::vector<uint32_t> artwork_;
     QrCode            qr_{};
     std::vector<Star> stars_;
     uint64_t          frame_index_ = 0;

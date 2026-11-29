@@ -103,7 +103,17 @@ bool GetFileSize(const std::string& path, uint64_t& out_size) {
     if (!S_ISREG(st.st_mode)) {
         return false;
     }
+#ifdef __ORBIS__
+    // Use the stream offset for large uploads, independent of libc's stat layout.
+    FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    const auto end = fseeko(file, 0, SEEK_END) ? -1 : ftello(file);
+    std::fclose(file);
+    if (end < 0) return false;
+    out_size = static_cast<uint64_t>(end);
+#else
     out_size = static_cast<uint64_t>(st.st_size);
+#endif
     return true;
 }
 

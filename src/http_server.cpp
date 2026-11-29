@@ -1,3 +1,4 @@
+#include "lan_socket.h"
 #include "http_server.h"
 #include "archive_extract.h"
 #include "fs_utils.h"
@@ -90,7 +91,7 @@ std::string Trim(const std::string& s) {
 bool SendAll(int fd, const void* data, size_t len) {
     const auto* p = static_cast<const uint8_t*>(data);
     while (len > 0) {
-        const ssize_t n = send(fd, p, len, 0);
+        const ssize_t n = lan::send(fd, p, len, 0);
         if (n <= 0) {
             if (n < 0 && errno == EINTR) continue;
             return false;
@@ -108,11 +109,27 @@ std::string DetectLocalIpv4Address() {
     sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NETCTL);
     if (sceNetCtlInit() >= 0) {
         OrbisNetCtlInfo info{};
-        if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS, &info) == 0 && info.ip_address[0] != '\0') {
+        if (sceNetCtlGetInfo(ORBIS_NET_CTL_INFO_IP_ADDRESS, &info) == 0 && info.ip_address[0] != '\0' && std::strcmp(info.ip_address,"127.0.0.1") != 0) {
             return std::string(info.ip_address);
         }
     }
-#endif
+    // Connecting a UDP socket selects a local interface without transmitting a packet.
+    sceNetInit();
+    const int route = lan::socket(AF_INET, SOCK_DGRAM, 0);
+    if (route >= 0) {
+        sockaddr_in dst{}; dst.sin_family=AF_INET; dst.sin_port=htons(5353);
+        inet_pton(AF_INET,"224.0.0.251",&dst.sin_addr);
+        auto address=lan::address(reinterpret_cast<sockaddr*>(&dst));
+        socklen_t len=sizeof(dst);
+        char ip[INET_ADDRSTRLEN]{};
+        bool found=sceNetConnect(route,&address,sizeof(address))==0 &&
+            lan::getsockname(route,reinterpret_cast<sockaddr*>(&dst),&len)==0 &&
+            inet_ntop(AF_INET,&dst.sin_addr,ip,sizeof(ip)) && dst.sin_addr.s_addr!=0;
+        lan::close(route);
+        if (found) return ip;
+    }
+    return "127.0.0.1";
+#else
     struct ifaddrs* ifa = nullptr;
     std::string fallback = "127.0.0.1";
     if (getifaddrs(&ifa) == 0 && ifa != nullptr) {
@@ -131,6 +148,7 @@ std::string DetectLocalIpv4Address() {
         freeifaddrs(ifa);
     }
     return fallback;
+#endif
 }
 
 LanHttpServer::LanHttpServer(const GameManifest& manifest,
@@ -158,35 +176,35 @@ bool LanHttpServer::Start() {
     sceNetInit();
 #endif
 
-    listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
+    listen_fd_ = lan::socket(AF_INET, SOCK_STREAM, 0);
     if (listen_fd_ < 0) {
         return false;
     }
 
     int opt = 1;
-    setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    lan::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
 
     struct sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons(manifest_.http_port);
 
-    if (bind(listen_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
-        close(listen_fd_);
+    if (lan::bind(listen_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
+        lan::close(listen_fd_);
         listen_fd_ = -1;
         return false;
     }
 
     struct sockaddr_in bound{};
     socklen_t blen = sizeof(bound);
-    if (getsockname(listen_fd_, reinterpret_cast<struct sockaddr*>(&bound), &blen) == 0) {
+    if (lan::getsockname(listen_fd_, reinterpret_cast<struct sockaddr*>(&bound), &blen) == 0) {
         bound_port_ = ntohs(bound.sin_port);
     } else {
         bound_port_ = manifest_.http_port;
     }
 
-    if (listen(listen_fd_, 8) < 0) {
-        close(listen_fd_);
+    if (lan::listen(listen_fd_, 8) < 0) {
+        lan::close(listen_fd_);
         listen_fd_ = -1;
         return false;
     }
@@ -197,7 +215,7 @@ bool LanHttpServer::Start() {
     if (scePthreadCreate(th, nullptr, &LanHttpServer::ThreadEntry, this, "orbis-prov-http") != 0) {
         delete th;
         running_.store(false);
-        close(listen_fd_);
+        lan::close(listen_fd_);
         listen_fd_ = -1;
         return false;
     }
@@ -207,7 +225,7 @@ bool LanHttpServer::Start() {
     if (pthread_create(th, nullptr, &LanHttpServer::ThreadEntry, this) != 0) {
         delete th;
         running_.store(false);
-        close(listen_fd_);
+        lan::close(listen_fd_);
         listen_fd_ = -1;
         return false;
     }
@@ -222,8 +240,8 @@ void LanHttpServer::Stop() {
         return;
     }
     if (listen_fd_ >= 0) {
-        shutdown(listen_fd_, SHUT_RDWR);
-        close(listen_fd_);
+        lan::shutdown(listen_fd_, SHUT_RDWR);
+        lan::close(listen_fd_);
         listen_fd_ = -1;
     }
     if (thread_started_ && thread_handle_) {
@@ -243,6 +261,7 @@ void LanHttpServer::Stop() {
 
 void LanHttpServer::RunLoop() {
     while (running_.load()) {
+#ifndef __ORBIS__
         struct pollfd pfd{};
         pfd.fd = listen_fd_;
         pfd.events = POLLIN;
@@ -253,14 +272,15 @@ void LanHttpServer::RunLoop() {
         if ((pfd.revents & POLLIN) == 0) {
             continue;
         }
+#endif
         struct sockaddr_in client_addr{};
         socklen_t clen = sizeof(client_addr);
-        const int cfd = accept(listen_fd_, reinterpret_cast<struct sockaddr*>(&client_addr), &clen);
+        const int cfd = lan::accept(listen_fd_, reinterpret_cast<struct sockaddr*>(&client_addr), &clen);
         if (cfd < 0) {
             continue;
         }
         HandleClient(cfd);
-        close(cfd);
+        lan::close(cfd);
     }
 }
 
@@ -346,7 +366,7 @@ void LanHttpServer::HandleClient(int client_fd) {
     char tmp[4096];
     size_t hdr_end = std::string::npos;
     while (req.size() < 32768u) {
-        const ssize_t n = recv(client_fd, tmp, sizeof(tmp), 0);
+        const ssize_t n = lan::recv(client_fd, tmp, sizeof(tmp), 0);
         if (n <= 0) break;
         req.append(tmp, static_cast<size_t>(n));
         hdr_end = req.find("\r\n\r\n");
@@ -424,7 +444,7 @@ void LanHttpServer::HandleClient(int client_fd) {
     }
 
     if (method == "GET" && (path == "/" || path == "/index.html")) {
-        SendResponse(client_fd, 200, "OK", "text/html; charset=utf-8", kEmbeddedWebUiHtml);
+        SendResponse(client_fd, 200, "OK", "text/html; charset=utf-8", manifest_.installer_html.empty() ? kEmbeddedWebUiHtml : manifest_.installer_html);
         return;
     }
 
@@ -433,13 +453,21 @@ void LanHttpServer::HandleClient(int client_fd) {
         return;
     }
 
-    if (method == "POST" && path == "/verify") {
+    if (!manifest_.single_file_upload && method == "POST" && path == "/verify") {
         if (on_data_updated_) on_data_updated_();
         SendResponse(client_fd, 200, "OK", "application/json", BuildStatusJson());
         return;
     }
 
     if (method == "POST" && path == "/upload") {
+        if (manifest_.single_file_upload &&
+            (manifest_.required_files.size() != 1 || x_filename != manifest_.required_files[0].relative_path ||
+             content_length != manifest_.required_files[0].expected_size ||
+             content_type != "application/octet-stream")) {
+            SendResponse(client_fd, 400, "Bad Request", "application/json",
+                         R"({"error":"Expected the supported raw disc image"})");
+            return;
+        }
         std::string err;
         bool ok = false;
         const std::string ct_low = ToLower(content_type);
@@ -493,7 +521,7 @@ bool LanHttpServer::HandleUploadRaw(int fd, const std::string& filename, uint64_
 
     const std::string target_path = will_extract
         ? JoinPath(data_root_, ".staging_upload.tmp")
-        : JoinPath(data_root_, clean);
+        : JoinPath(data_root_, clean + (manifest_.single_file_upload ? ".part" : ""));
 
     if (!EnsureParentDirectory(target_path)) {
         out_error = "Failed to create target directory";
@@ -553,7 +581,7 @@ bool LanHttpServer::HandleUploadRaw(int fd, const std::string& filename, uint64_
     std::vector<uint8_t> buf(kStreamBufferSize);
     while (received < content_length && running_.load()) {
         const size_t want = static_cast<size_t>(std::min<uint64_t>(buf.size(), content_length - received));
-        const ssize_t n = recv(fd, buf.data(), want, 0);
+        const ssize_t n = lan::recv(fd, buf.data(), want, 0);
         if (n <= 0) {
             if (n < 0 && errno == EINTR) continue;
             std::fclose(fp);
@@ -568,7 +596,16 @@ bool LanHttpServer::HandleUploadRaw(int fd, const std::string& filename, uint64_
         }
     }
 
-    std::fclose(fp);
+    if (std::fclose(fp) != 0 || received != content_length) {
+        RemoveFileIfExists(target_path);
+        out_error = "Incomplete write";
+        return false;
+    }
+    if (manifest_.single_file_upload && std::rename(target_path.c_str(),JoinPath(data_root_,clean).c_str()) != 0) {
+        RemoveFileIfExists(target_path);
+        out_error = "Cannot publish upload";
+        return false;
+    }
     if (will_extract) {
         const bool ok = FinalizeIngestedFile(target_path, clean, out_error);
         RemoveFileIfExists(target_path);
@@ -591,7 +628,7 @@ bool LanHttpServer::HandleUploadMultipart(int fd, const std::string& boundary, u
     auto read_more = [&]() -> bool {
         if (total_read >= content_length) return false;
         const size_t want = static_cast<size_t>(std::min<uint64_t>(rx.size(), content_length - total_read));
-        const ssize_t n = recv(fd, rx.data(), want, 0);
+        const ssize_t n = lan::recv(fd, rx.data(), want, 0);
         if (n <= 0) return false;
         buf.append(reinterpret_cast<const char*>(rx.data()), static_cast<size_t>(n));
         total_read += static_cast<uint64_t>(n);

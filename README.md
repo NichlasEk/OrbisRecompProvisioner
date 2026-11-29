@@ -2,6 +2,10 @@
 
 Återanvändbart C/C++-ramverk för **Orbis OS (PS4, OpenOrbis / GoldHEN)** som hanterar första-gångs-installation av speldata för statiskt rekompilerade spelportar **utan att någon upphovsrättsskyddad speldata distribueras i den publika `.pkg`-filen**.
 
+## EutherPort för Worms Armageddon
+
+Worms-installationsappen bygger det fullständiga spelets PKG på konsolen från spelarens BIN-fil. [Bygg och använd Worms Installer](worms/README.md).
+
 ## Flöde & Arkitektur
 
 1. Din rekompilerade port anropar `Provisioner_EnsureGameData(manifest)` direkt i `main()`.

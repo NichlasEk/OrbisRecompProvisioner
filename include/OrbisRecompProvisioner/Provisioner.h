@@ -77,6 +77,11 @@ struct GameManifest {
 
     /// Optional testing timeout in milliseconds (0 = run until provisioning succeeds).
     uint32_t timeout_ms = 0;
+    // Optional single-file installer. Accept only the first manifest file as a raw body.
+    bool single_file_upload = false;
+    std::string installer_html;
+    std::string presenter;
+    std::string display_hint;
 };
 
 /// Verification result for a single manifest file.

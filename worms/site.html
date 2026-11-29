@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EutherPort · Worms Installer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151812;color:#faf3dc;font:18px system-ui,sans-serif;display:grid;place-items:center;min-height:100svh}main{width:min(90vw,37rem)}small{color:#d6cb9b}h1{font-size:clamp(2.3rem,8vw,4.2rem);margin:.2em 0}label{display:block;border:2px dashed #b2b969;padding:2.8rem 1rem;text-align:center;background:#24291d;cursor:pointer;font-weight:bold}label:focus-within,label.over{outline:3px solid #facb57}input{display:block;max-width:100%;margin:1rem auto 0}progress{width:100%;accent-color:#eebd4f}p{line-height:1.5}output{display:block;margin:1rem 0}</style>
+<main><small>Apothic TECH presents</small><h1>Worms Installer</h1><p>Select your original Worms Armageddon European disc image (SLES-02332). You can drop the BIN and CUE together.</p>
+<label id="drop">Drop game files here<input id="files" type="file" multiple accept=".bin,.cue"></label>
+<output id="status" aria-live="polite">Waiting for disc image</output><progress id="bar" max="100" value="0"></progress></main>
+<script>
+const input=document.querySelector('#files'),drop=document.querySelector('#drop'),msg=document.querySelector('#status'),bar=document.querySelector('#bar');
+async function upload(files){
+ if(input.disabled)return;
+ const images=[...files].filter(f=>/\.bin$/i.test(f.name));
+ if(images.length!==1||images[0].size!==552863472){msg.textContent='Choose the SLES-02332 MODE2/2352 BIN file (552,863,472 bytes).';return;}
+ const f=images[0],req=new XMLHttpRequest();
+ input.disabled=true;req.open('POST','/upload');req.setRequestHeader('Content-Type','application/octet-stream');req.setRequestHeader('X-Filename','disc.bin');
+ req.upload.onprogress=e=>{if(e.lengthComputable){bar.value=e.loaded/e.total*100;msg.textContent='Copying disc · '+Math.floor(bar.value)+'%';}};
+ req.upload.onload=()=>{bar.removeAttribute('value');msg.textContent='PS4 is verifying the disc and building the game package. See the console for progress.';};
+ req.onload=()=>{try{const r=JSON.parse(req.responseText);msg.textContent=r.error||r.message;bar.value=r.state==='complete'?100:0;}catch{msg.textContent='Connection ended. Check progress on your PS4.';}input.disabled=false;input.value='';};
+ req.onerror=()=>{msg.textContent='Transfer interrupted. Drop the BIN to retry.';input.disabled=false;input.value='';bar.value=0;};req.send(f);
+}
+input.onchange=()=>upload(input.files);drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};drop.ondragleave=()=>drop.classList.remove('over');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files);};
+fetch('/status').then(r=>r.json()).then(r=>{if(!input.disabled)msg.textContent=r.error||r.message;}).catch(()=>{});
+</script></html>
