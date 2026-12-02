@@ -2,6 +2,10 @@
 
 Återanvändbart C/C++-ramverk för **Orbis OS (PS4, OpenOrbis / GoldHEN)** som hanterar första-gångs-installation av speldata för statiskt rekompilerade spelportar **utan att någon upphovsrättsskyddad speldata distribueras i den publika `.pkg`-filen**.
 
+## EutherPort · Standard & Bygguide (WASM + Zero-Copyright + ISO/BIN)
+
+För nya spelportar (t.ex. *StarCraft: Brood War PS4*, *Messiah PS4*) som bygger `eboot.bin` lokalt i spelarens webbläsare direkt från `.iso`/`.bin`-skivor eller PC-mapp — med SV/EN-språkväxlare, egen `.mod`/`.ogg`-musik + FFT-equalizer och AES-XTS-montering på PS4 — se **[EUTHERPORT_GUIDE.md](EUTHERPORT_GUIDE.md)**.
+
 ## EutherPort för Worms Armageddon
 
 Worms-installationsappen bygger det fullständiga spelets PKG på konsolen från spelarens BIN-fil. [Bygg och använd Worms Installer](worms/README.md).
