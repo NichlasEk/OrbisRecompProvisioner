@@ -73,10 +73,19 @@ Denna guide beskriver det kompletta **EutherPort**-mönstret (beprövat i bl.a. 
    - Läs alltid både PVD (ISO9660) och Joliet SVD i webbläsarens `File.slice()`-läsare, och föredra automatiskt opackad binär (t.ex. `Crack/DKII.exe` på 2,92 MB) före SafeDisc-stubben.
 3. **DirectDraw 4 / Direct3D 1–3 vs DirectDraw 7 COM-fällor**
    - `IDirectDraw4::GetDeviceIdentifier` tar en `DDDEVICEIDENTIFIER` på **1064 byte** (inte 1068/1072 byte som `DDDEVICEIDENTIFIER2` i DDraw7). Att nollställa 1072 byte skriver över anroparens stackram!
-   - `IDirect3D1::EnumDevices` ligger på vtable-slot **4** med **3 stdcall-argument** (inte 4 som `IDirect3D7::CreateDevice`). För spel med inbyggd mjukvarurenderare (`Software3D`) räcker det att returnera `DD_OK` med 0 HW-enheter så att motorn väljer sin rena DirectDraw-renderare direkt mot SDL2/`sceVideoOut`.
-4. **Utökad x87/MMX-täckning i den rena Python-lyftaren (`--pure`)**
-   - Äldre MSVC 6 / handskriven ASM-kod (t.ex. Bullfrogs `CSEG`-sektion) använder `fnsave`, `frstor`, `fxam`, 80-bitars `fld`/`fstp tbyte ptr` (`mem_rf80`/`mem_wf80`) samt MMX `psrlq`, `psllq`, `paddusb`, `psubusb`. Med dessa på plats lyfts >700 000 instruktioner i `python.wasm` med 0 verkliga saknade instruktioner.
-5. **Tilldelade `TITLE_ID`-serier (undvik krockar på PS4)**
+   - `IDirect3D1::EnumDevices` (slot 4) och `IDirect3D3::EnumDevices` (slot 3) har 3 stdcall-argument men en **6-arguments callback** (till skillnad från D3D7:s 4-arguments callback). För spel med inbyggd mjukvarurenderare (`Software3D` / `Software3D MMX`) räcker det att returnera `DD_OK` utan HW-enheter så att motorn väljer sin rena DirectDraw-renderare direkt mot SDL2/`sceVideoOut`.
+   - Spara `g_dd_width`/`g_dd_height`/`g_dd_bpp` i `SetDisplayMode`, nollställ `g_primary_backbuf` vid ny `DDSCAPS_PRIMARYSURFACE`, kopiera `DDPIXELFORMAT` till backbuffern i `GetAttachedSurface`, och se till att både `Blt`/`BltFast` mot `g_primary_surf` och `Flip` anropar `upload_surface_to_hal` + `hal_present()`.
+   - **`IDirectDrawSurface::GetSurfaceDesc` (slot 22) MÅSTE alltid skriva `lpSurface` (`d + 36`) och `dwFlags` (`d + 4`)!** Annars läser spel som anropar `GetSurfaceDesc` efter `Lock` (t.ex. DK2:s laddningsmätare) oinitierat stackskräp som bildpekare och målar pixlar rakt över `.rdata`/`.data`!
+   - Implementera `DDBLT_KEYSRC`/`DDBLTFAST_SRCCOLORKEY` (8/16/32-bit) i `blit_surface_rect` för transparenta muspekare/sprites, samt en 65536-postig `RGB565 → RGBA8888`-uppslagstabell i `upload_surface_to_hal` för att slippa 3 heltalsdivisioner per pixel varje bildruta.
+4. **Utökad x87/MMX-täckning, inbäddade kodtabeller (`CSEG`), `CPUID` & stdcall-verifiering i den rena Python-lyftaren (`--pure`)**
+   - Äldre MSVC 6 / handskriven ASM-kod (t.ex. Bullfrogs `CSEG`-sektion) använder `fnsave`, `frstor`, `fxam`, 80-bitars `fld`/`fstp tbyte ptr` (`mem_rf80`/`mem_wf80`) samt MMX `psrlq`, `psllq`, `paddusb`, `psubusb`. Med dessa på plats lyfts >720 000 instruktioner i `python.wasm` med 0 verkliga saknade instruktioner.
+   - **Inbäddade funktionstabeller i kodsektioner (Pass 2b) + `0x90`-padding (Pass 3)**: Handskriven MASM/TASM-assembly (som `CSEG`-rastereraren) lagrar hopp-/funktionstabeller direkt i kodsektionen istället för `.rdata`, och MSVC 6 paddar funktioner med både `0xCC` (`int3`) och `0x90` (`nop`). Skanna obeträdda 4-byte-justerade körningar av ≥4 kodpekare i kodsektioner i Pass 2b så att indirekta rastererar-anrop (`recomp_call`) aldrig missar ett mål.
+   - Emulera alltid `CPUID` leaf 0 (`GenuineIntel`) + leaf 1 med **MMX-biten (bit 23, `edx |= 0x00800000`)** — spel som *Dungeon Keeper 2* vägrar starta utan antingen MMX eller D3D-hårdvara.
+   - Verifiera alltid exakta `ret N` (stdcall-argumentantal) direkt ur tredje-parts-DLL:er (t.ex. `QMIXER.DLL`) med `x86_decode.py` — ett enda felaktigt argumentantal korrumperar anroparens stack/SEH-ram.
+   - Implementera `CompareStringA` (med längd + `NORM_IGNORECASE`) och `LCMapStringA` (`LCMAP_LOWERCASE`/`LCMAP_UPPERCASE`) ordentligt för MSVC 6 CRT, returnera alltid full sökväg i `GetCommandLineA` (t.ex. `C:\DK2\DKII.exe`), sätt `Software\Microsoft\DirectX\Version = 4.06.02.0436`, och returnera `NULL` i `LoadLibraryA` för valfria ljudhårdvaru-DLL:er med dataexporter (t.ex. `SFMAN32.DLL`).
+5. **Wayland / Linux-hostoptimering före PS4-test**
+   - På Wayland (särskilt HiDPI) måste muskoordinater skalas med `SDL_GetWindowSize` (logisk fönsterstorlek) istället för `SDL_GL_GetDrawableSize` (fysisk framebuffer-storlek), och fil-I/O-loggar (`[fs]`) bör bara skrivas när `DK2_TRACE` är satt.
+6. **Tilldelade `TITLE_ID`-serier (undvik krockar på PS4)**
    - `EPRT00002` — StarCraft: Brood War Installer (`STCR00001`)
    - `EPRT00004` — Dungeon Keeper 2 Installer (`DKPR00002`)
 
