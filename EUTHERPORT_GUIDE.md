@@ -58,4 +58,25 @@ Denna guide beskriver det kompletta **EutherPort**-mönstret (beprövat i bl.a. 
 
 ### Steg 6 — Automatisk end-to-end-verifiering innan release
 - Kör host-binären av installern lokalt, ladda upp `fixture/eboot.bin` mot `POST /upload/eboot.bin` och verifiera att den monterade PKG:n är **100 % bit-identisk** (samma SHA-256) med referens-PKG:n och passerar `PkgTool.Core pkg_validate` (`29/29 [OK]`).
-- Testa även `iso_mpq.js` i Node.js mot riktiga `.iso`/`.bin`-avbilder för att garantera bit-identisk extraktion.
+- Verifiera även i samma E2E-test att samtliga webbläsartillgångar (`/build/music.ogg`, `/build/art.png`, `/build/bg.jpg`, `/build/worker.js` och ISO-extraktorn) svarar `200 OK` (undviker tysta 404:or på `/` vs `/build/`).
+- Testa även ISO-extraktorn (t.ex. `iso_mpq.js` / `iso_dk2.js`) i Node.js mot riktiga `.iso`/`.bin`-avbilder för att garantera bit-identisk extraktion.
+
+---
+
+## 3. Nya insikter & direktiv (från Dungeon Keeper 2 PS4 · `EPRT00004`)
+
+1. **Musik påslagen i båda ändar (PS4 + webbläsare) med autoplay-hantering**
+   - På PS4 startas alltid en egenkomponerad 4-kanals PAL ProTracker `.mod` direkt vid uppstart (`Triangel` = mute/unmute).
+   - I webbläsaren (`site.html`) ska `music.ogg` försöka starta **automatiskt vid sidladdning** och koppla en engångs-fallback på första `pointerdown`/`keydown` om webbläsarens autoplay-policy blockerar ljud före användarinteraktion — alltid tillsammans med live Web Audio API FFT-equalizer och Play/Pause-knapp.
+2. **Joliet + ISO9660-strömning och SafeDisc-avbilder**
+   - Äldre Windows 98/99-skivor (t.ex. *Dungeon Keeper 2*) använder ofta **Joliet Supplementary Volume Descriptor (SVD typ 2, UTF-16BE)** för långa filnamn samt SafeDisc-stubbar (`DKII.exe` ~248 KB + krypterad `.icd`).
+   - Läs alltid både PVD (ISO9660) och Joliet SVD i webbläsarens `File.slice()`-läsare, och föredra automatiskt opackad binär (t.ex. `Crack/DKII.exe` på 2,92 MB) före SafeDisc-stubben.
+3. **DirectDraw 4 / Direct3D 1–3 vs DirectDraw 7 COM-fällor**
+   - `IDirectDraw4::GetDeviceIdentifier` tar en `DDDEVICEIDENTIFIER` på **1064 byte** (inte 1068/1072 byte som `DDDEVICEIDENTIFIER2` i DDraw7). Att nollställa 1072 byte skriver över anroparens stackram!
+   - `IDirect3D1::EnumDevices` ligger på vtable-slot **4** med **3 stdcall-argument** (inte 4 som `IDirect3D7::CreateDevice`). För spel med inbyggd mjukvarurenderare (`Software3D`) räcker det att returnera `DD_OK` med 0 HW-enheter så att motorn väljer sin rena DirectDraw-renderare direkt mot SDL2/`sceVideoOut`.
+4. **Utökad x87/MMX-täckning i den rena Python-lyftaren (`--pure`)**
+   - Äldre MSVC 6 / handskriven ASM-kod (t.ex. Bullfrogs `CSEG`-sektion) använder `fnsave`, `frstor`, `fxam`, 80-bitars `fld`/`fstp tbyte ptr` (`mem_rf80`/`mem_wf80`) samt MMX `psrlq`, `psllq`, `paddusb`, `psubusb`. Med dessa på plats lyfts >700 000 instruktioner i `python.wasm` med 0 verkliga saknade instruktioner.
+5. **Tilldelade `TITLE_ID`-serier (undvik krockar på PS4)**
+   - `EPRT00002` — StarCraft: Brood War Installer (`STCR00001`)
+   - `EPRT00004` — Dungeon Keeper 2 Installer (`DKPR00002`)
+
